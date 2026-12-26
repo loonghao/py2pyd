@@ -15,9 +15,10 @@ on:
   workflow_dispatch:
     inputs:
       floor:
-        description: 'Limited API floor to verify (e.g. 3.9)'
+        description: 'Limited API floor to verify (e.g. 3.9); leave empty for the default matrix (3.9, 3.10)'
         required: false
-        default: '3.9'
+        type: string
+        default: ''
   pull_request:
     paths:
       - 'src/uv_compiler.rs'
@@ -32,6 +33,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
@@ -40,11 +45,13 @@ jobs:
   verify:
     name: ${{ matrix.os }} - floor ${{ matrix.floor }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        floor: ['3.9', '3.10']
+        # Honor workflow_dispatch input when provided; otherwise test both default floors.
+        floor: ${{ fromJSON((github.event_name == 'workflow_dispatch' && inputs.floor != '') && format('["{0}"]', inputs.floor) || '["3.9", "3.10"]') }}
 
     steps:
       - name: Checkout repository
@@ -182,10 +189,12 @@ jobs:
           failures=0
           untested=0
 
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "### Import matrix (built against CPython ${floor})" >> "$GITHUB_STEP_SUMMARY"
-          echo "| interpreter | portable | syntax310 | div(7,2) | str |" >> "$GITHUB_STEP_SUMMARY"
-          echo "|---|---|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo ""
+            echo "### Import matrix (built against CPython ${floor})"
+            echo "| interpreter | portable | syntax310 | div(7,2) | str | status |"
+            echo "|---|---|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
 
           for version in 3.9 3.10 3.11 3.12 3.13 3.14; do
             # Skip releases older than the floor: those are not claimed to work.
@@ -197,7 +206,7 @@ jobs:
             # the machine, so relying on it alone silently skipped versions
             # and the matrix passed without testing them.
             if ! uv python install "${version}" >/dev/null 2>&1; then
-              echo "| ${version} | interpreter unavailable | - | - | - |" | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "| ${version} | interpreter unavailable | - | - | - | skipped |" | tee -a "$GITHUB_STEP_SUMMARY"
               untested=$((untested + 1))
               continue
             fi
@@ -216,20 +225,46 @@ jobs:
           ]))
           " 2>&1)"; then
               failures=$((failures + 1))
-              echo "| ${version} | FAILED | - | - | - |" | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "| ${version} | FAILED | - | - | - | FAILED |" | tee -a "$GITHUB_STEP_SUMMARY"
               echo "${result}"
               continue
             fi
 
-            portable_add="$(echo "${result}" | tail -n1 | cut -d'|' -f1)"
-            match_out="$(echo "${result}" | tail -n1 | cut -d'|' -f2)"
-            div_out="$(echo "${result}" | tail -n1 | cut -d'|' -f3)"
-            str_out="$(echo "${result}" | tail -n1 | cut -d'|' -f4)"
-            echo "| ${version} | ${portable_add} | ${match_out} | ${div_out} | ${str_out} |" | tee -a "$GITHUB_STEP_SUMMARY"
+            row="$(printf '%s\n' "${result}" | tail -n1 | tr -d '\r')"
+            portable_add="$(echo "${row}" | cut -d'|' -f1)"
+            match_out="$(echo "${row}" | cut -d'|' -f2)"
+            div_out="$(echo "${row}" | cut -d'|' -f3)"
+            str_out="$(echo "${row}" | cut -d'|' -f4)"
+
+            row_ok=true
+            if [ "${portable_add}" != "5" ]; then
+              echo "::error::CPython ${version} (floor ${floor}): portable.add(2, 3) returned '${portable_add}', expected '5'"
+              row_ok=false
+            fi
+            if [ "${match_out}" != "pair 1 2" ]; then
+              echo "::error::CPython ${version} (floor ${floor}): syntax310.classify([1, 2]) returned '${match_out}', expected 'pair 1 2'"
+              row_ok=false
+            fi
+            if [ "${div_out}" != "3.5" ]; then
+              echo "::error::CPython ${version} (floor ${floor}): levelprobe.div(7, 2) returned '${div_out}', expected '3.5'"
+              row_ok=false
+            fi
+            # Python 3 always represents string literals as `str` (unlike Python 2 bytes).
+            if [ "${str_out}" != "str" ]; then
+              echo "::error::CPython ${version} (floor ${floor}): levelprobe.str_kind() returned '${str_out}', expected 'str'"
+              row_ok=false
+            fi
+
+            status="ok"
+            if [ "${row_ok}" != "true" ]; then
+              failures=$((failures + 1))
+              status="FAILED"
+            fi
+            echo "| ${version} | ${portable_add} | ${match_out} | ${div_out} | ${str_out} | ${status} |" | tee -a "$GITHUB_STEP_SUMMARY"
           done
 
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Import failures: ${failures}, untestable versions: ${untested}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Import/assertion failures: ${failures}, untestable versions: ${untested}" | tee -a "$GITHUB_STEP_SUMMARY"
 
           # A version that cannot be installed is a gap in the matrix, not
           # a pass: the portability claim covers 3.9-3.14, so silently
