@@ -4,145 +4,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use tempfile::TempDir;
 
-/// Test downloading and analyzing pip packages
-#[cfg(test)]
-mod pip_download_tests {
-    use super::*;
-
-    /// Test downloading a simple pure Python package from `PyPI`
-    #[test]
-    #[ignore] // Use `cargo test -- --ignored` to run this test
-    fn test_download_six_package() -> Result<()> {
-        let temp_dir = TempDir::new()?;
-        let test_dir = temp_dir.path();
-
-        println!("Test directory: {}", test_dir.display());
-
-        // Download the 'six' package - it's small and pure Python
-        let package_info = download_and_extract_package("six", "1.16.0", test_dir)?;
-
-        println!(
-            "Package extracted to: {}",
-            package_info.extract_path.display()
-        );
-        println!("Found {} Python files", package_info.python_files.len());
-
-        // Verify we found the main six.py file
-        assert!(
-            !package_info.python_files.is_empty(),
-            "Should find Python files"
-        );
-
-        let six_py = package_info
-            .python_files
-            .iter()
-            .find(|f| f.file_name().unwrap().to_string_lossy() == "six.py");
-
-        assert!(six_py.is_some(), "Should find six.py file");
-
-        if let Some(six_file) = six_py {
-            println!("Found six.py at: {}", six_file.display());
-
-            // Check file size
-            let metadata = fs::metadata(six_file)?;
-            println!("six.py size: {} bytes", metadata.len());
-            assert!(metadata.len() > 1000, "six.py should be a substantial file");
-        }
-
-        Ok(())
-    }
-
-    /// Test downloading and attempting to compile a package
-    #[test]
-    #[ignore] // Use `cargo test -- --ignored` to run this test
-    fn test_download_and_compile_package() -> Result<()> {
-        let temp_dir = TempDir::new()?;
-        let test_dir = temp_dir.path();
-
-        println!("Test directory: {}", test_dir.display());
-
-        // Download a simple package
-        let package_info = download_and_extract_package("six", "1.16.0", test_dir)?;
-
-        // Try to compile the main Python file
-        if let Some(main_file) = package_info.python_files.first() {
-            println!("Attempting to compile: {}", main_file.display());
-
-            let output_dir = test_dir.join("compiled");
-            fs::create_dir_all(&output_dir)?;
-
-            let file_stem = main_file.file_stem().unwrap().to_string_lossy();
-            let output_file = output_dir.join(format!("{file_stem}.pyd"));
-
-            match compile_with_py2pyd(main_file, &output_file) {
-                Ok(()) => {
-                    println!("✅ Successfully compiled {file_stem} to pyd");
-                    assert!(output_file.exists(), "Compiled file should exist");
-
-                    let metadata = fs::metadata(&output_file)?;
-                    println!("Compiled file size: {} bytes", metadata.len());
-                }
-                Err(e) => {
-                    println!("❌ Compilation failed: {e}");
-                    // This is not necessarily a test failure - some files might not be compilable
-                    println!("Note: This might be expected for complex packages");
-                }
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Test analyzing package structure
-    #[test]
-    #[ignore] // Use `cargo test -- --ignored` to run this test
-    fn test_analyze_package_structure() -> Result<()> {
-        let temp_dir = TempDir::new()?;
-        let test_dir = temp_dir.path();
-
-        // Download and analyze multiple packages
-        let packages_to_test = vec![
-            ("six", "1.16.0"),
-            ("certifi", "2023.7.22"), // Another simple pure Python package
-        ];
-
-        for (package_name, version) in packages_to_test {
-            println!("\n--- Analyzing package: {package_name} v{version} ---");
-
-            match download_and_extract_package(package_name, version, test_dir) {
-                Ok(package_info) => {
-                    println!("✅ Successfully downloaded {package_name}");
-                    println!("  📁 Extract path: {}", package_info.extract_path.display());
-                    println!("  🐍 Python files: {}", package_info.python_files.len());
-
-                    // List all Python files
-                    for (i, py_file) in package_info.python_files.iter().enumerate() {
-                        if i < 5 {
-                            // Limit output
-                            println!(
-                                "    {}: {}",
-                                i + 1,
-                                py_file.file_name().unwrap().to_string_lossy()
-                            );
-                        }
-                    }
-                    if package_info.python_files.len() > 5 {
-                        println!(
-                            "    ... and {} more files",
-                            package_info.python_files.len() - 5
-                        );
-                    }
-                }
-                Err(e) => {
-                    println!("❌ Failed to download {package_name}: {e}");
-                }
-            }
-        }
-
-        Ok(())
-    }
-}
-
 /// Information about a downloaded and extracted package
 #[derive(Debug)]
 struct PackageInfo {
@@ -322,4 +183,143 @@ fn compile_with_py2pyd(input_file: &Path, output_file: &Path) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Test downloading and analyzing pip packages
+#[cfg(test)]
+mod pip_download_tests {
+    use super::*;
+
+    /// Test downloading a simple pure Python package from `PyPI`
+    #[test]
+    #[ignore] // Use `cargo test -- --ignored` to run this test
+    fn test_download_six_package() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let test_dir = temp_dir.path();
+
+        println!("Test directory: {}", test_dir.display());
+
+        // Download the 'six' package - it's small and pure Python
+        let package_info = download_and_extract_package("six", "1.16.0", test_dir)?;
+
+        println!(
+            "Package extracted to: {}",
+            package_info.extract_path.display()
+        );
+        println!("Found {} Python files", package_info.python_files.len());
+
+        // Verify we found the main six.py file
+        assert!(
+            !package_info.python_files.is_empty(),
+            "Should find Python files"
+        );
+
+        let six_py = package_info
+            .python_files
+            .iter()
+            .find(|f| f.file_name().unwrap().to_string_lossy() == "six.py");
+
+        assert!(six_py.is_some(), "Should find six.py file");
+
+        if let Some(six_file) = six_py {
+            println!("Found six.py at: {}", six_file.display());
+
+            // Check file size
+            let metadata = fs::metadata(six_file)?;
+            println!("six.py size: {} bytes", metadata.len());
+            assert!(metadata.len() > 1000, "six.py should be a substantial file");
+        }
+
+        Ok(())
+    }
+
+    /// Test downloading and attempting to compile a package
+    #[test]
+    #[ignore] // Use `cargo test -- --ignored` to run this test
+    fn test_download_and_compile_package() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let test_dir = temp_dir.path();
+
+        println!("Test directory: {}", test_dir.display());
+
+        // Download a simple package
+        let package_info = download_and_extract_package("six", "1.16.0", test_dir)?;
+
+        // Try to compile the main Python file
+        if let Some(main_file) = package_info.python_files.first() {
+            println!("Attempting to compile: {}", main_file.display());
+
+            let output_dir = test_dir.join("compiled");
+            fs::create_dir_all(&output_dir)?;
+
+            let file_stem = main_file.file_stem().unwrap().to_string_lossy();
+            let output_file = output_dir.join(format!("{file_stem}.pyd"));
+
+            match compile_with_py2pyd(main_file, &output_file) {
+                Ok(()) => {
+                    println!("✅ Successfully compiled {file_stem} to pyd");
+                    assert!(output_file.exists(), "Compiled file should exist");
+
+                    let metadata = fs::metadata(&output_file)?;
+                    println!("Compiled file size: {} bytes", metadata.len());
+                }
+                Err(e) => {
+                    println!("❌ Compilation failed: {e}");
+                    // This is not necessarily a test failure - some files might not be compilable
+                    println!("Note: This might be expected for complex packages");
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Test analyzing package structure
+    #[test]
+    #[ignore] // Use `cargo test -- --ignored` to run this test
+    fn test_analyze_package_structure() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let test_dir = temp_dir.path();
+
+        // Download and analyze multiple packages
+        let packages_to_test = vec![
+            ("six", "1.16.0"),
+            ("certifi", "2023.7.22"), // Another simple pure Python package
+        ];
+
+        for (package_name, version) in packages_to_test {
+            println!("\n--- Analyzing package: {package_name} v{version} ---");
+
+            match download_and_extract_package(package_name, version, test_dir) {
+                Ok(package_info) => {
+                    println!("✅ Successfully downloaded {package_name}");
+                    println!("  📁 Extract path: {}", package_info.extract_path.display());
+                    println!("  🐍 Python files: {}", package_info.python_files.len());
+
+                    // List all Python files
+                    for (i, py_file) in package_info.python_files.iter().enumerate() {
+                        if i < 5 {
+                            // Limit output
+                            println!(
+                                "    {}: {}",
+                                i + 1,
+                                py_file.file_name().unwrap().to_string_lossy()
+                            );
+                        }
+                    }
+                    if package_info.python_files.len() > 5 {
+                        println!(
+                            "    ... and {} more files",
+                            package_info.python_files.len() - 5
+                        );
+                    }
+                }
+                Err(e) => {
+                    println!("❌ Failed to download {package_name}: {e}");
+                }
+            }
+        }
+
+        Ok(())
+    }
 }
