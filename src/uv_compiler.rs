@@ -673,10 +673,11 @@ mod tests {
     /// named `python3` that exits without running the script; falling through
     /// to `python` keeps the search working there too.
     fn find_interpreter() -> Option<PathBuf> {
-        ["python3", "python"]
-            .iter()
-            .find_map(|name| which::which(name).ok())
-            .filter(|path| detect_python_version(path).is_ok())
+        ["python3", "python"].iter().find_map(|name| {
+            which::which(name)
+                .ok()
+                .filter(|path| detect_python_version(path).is_ok())
+        })
     }
 
     #[test]
