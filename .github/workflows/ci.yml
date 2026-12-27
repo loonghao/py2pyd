@@ -48,6 +48,14 @@ jobs:
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Cython for canary test
+        run: python -m pip install --upgrade cython
+
       # py2pyd refuses to run without a compiler on PATH; on Windows that means
       # the MSVC tools, which the runner image does not export by default.
       - name: Add MSVC to PATH (Windows)

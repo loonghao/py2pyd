@@ -858,15 +858,28 @@ mod tests {
     }
 
     /// End-to-end: the floor read from a real Cython install must match what
-    /// that Cython enforces. Skipped where Cython is not installed.
+    /// that Cython enforces. Skipped locally where Cython is not installed,
+    /// but fails loudly in CI (`CI` env var set) so a missing interpreter or
+    /// Cython cannot masquerade as a passing canary.
     #[test]
     fn test_detect_cython_limited_api_minor_reads_the_installed_cython() {
+        let in_ci = std::env::var_os("CI").is_some();
+
         let Some(python) = find_interpreter() else {
+            if in_ci {
+                panic!("CI requires python3/python on PATH for the Cython Limited API canary");
+            }
             eprintln!("skipping: no python3/python on PATH");
             return;
         };
 
         let Some(version) = detect_cython_version(&python) else {
+            if in_ci {
+                panic!(
+                    "CI requires Cython installed in {} for the Cython Limited API canary",
+                    python.display()
+                );
+            }
             eprintln!("skipping: no Cython in {}", python.display());
             return;
         };
