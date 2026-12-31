@@ -94,9 +94,10 @@ fn extract_wheel(wheel_path: &Path, dest_dir: &Path) -> Result<()> {
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
-        let outpath = dest_dir.join(file.name());
+        let name = file.name()?;
+        let outpath = dest_dir.join(name.as_ref());
 
-        if file.name().ends_with('/') {
+        if name.ends_with('/') {
             fs::create_dir_all(&outpath)?;
         } else {
             if let Some(parent) = outpath.parent() {
